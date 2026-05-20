@@ -11,7 +11,7 @@ from ..model.model import MILModel
 from ..utils.constants import DEFAULT_MODEL_CONFIG,\
     DEFAULT_MIN_READS, DEFAULT_READ_THRESHOLD,\
     DEFAULT_NORM_PATH, PRETRAINED_CONFIGS,\
-    DEFAULT_PRETRAINED_MODEL, DEFAULT_PRETRAINED_MODELS
+    DEFAULT_PRETRAINED_MODEL, DEFAULT_PRETRAINED_MODELS, MODIFICATION_TYPES
 from ..utils.data_utils import NanopolishDS, NanopolishReplicateDS, inference_collate
 from ..utils.inference_utils import run_inference
 from torch.utils.data import DataLoader
@@ -64,6 +64,9 @@ def argparser():
     parser.add_argument("--read_proba_threshold",
                         help='default probability threshold for a read to be considered modified.',
                         default=DEFAULT_READ_THRESHOLD, type=float)
+    parser.add_argument("--modification_type",
+                        help='type of RNA modification to detect. Options: {}. Default is m6A.'.format(list(MODIFICATION_TYPES.keys())),
+                        default='m6A', type=str)
     return parser
 
 
@@ -92,9 +95,9 @@ def main(args):
     pathlib.Path(args.out_dir).mkdir(parents=True, exist_ok=True)
 
     with open(os.path.join(args.out_dir, "data.site_proba.csv"),'w', encoding='utf-8') as f:
-        f.write('transcript_id,transcript_position,n_reads,probability_modified,kmer,mod_ratio\n')
+        f.write('transcript_id,transcript_position,n_reads,probability_modified,kmer,mod_ratio,modification_type\n')
     with open(os.path.join(args.out_dir, "data.indiv_proba.csv"), 'w', encoding='utf-8') as g:
-        g.write('transcript_id,transcript_position,read_index,probability_modified\n')
+        g.write('transcript_id,transcript_position,read_index,probability_modified,modification_type\n')
 
     if len(input_dir) == 1:
         ds = NanopolishDS(input_dir[0], DEFAULT_MIN_READS, args.norm_path, mode='Inference')

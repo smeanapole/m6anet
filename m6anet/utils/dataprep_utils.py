@@ -13,7 +13,8 @@ import pandas as pd
 import ujson
 from typing import List, Tuple, Dict, Union
 from . import helper
-from ..utils.constants import M6A_KMERS
+from ..utils.constants import M6A_KMERS, get_all_kmers_for_mod, MODIFICATION_TYPES
+import toml
 
 
 def filter_by_kmer(partition: Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -326,7 +327,8 @@ def combine(events_str: str) -> np.recarray:
 
 
 def parallel_preprocess_tx(eventalign_filepath: str, out_dir:str, n_processes:int, readcount_min: int,
-                           readcount_max:int, n_neighbors:int, min_segment_count:int, compress:bool):
+                           readcount_max:int, n_neighbors:int, min_segment_count:int, compress:bool,
+                           modification_type: str = 'm6A', custom_motifs: str = None):
     r'''
     Function to aggregate segments from the same position within individual read and extract mean current level, dwelling time, and current standard deviation from each DRACH segment
     and its neighboring segments from each in eventalign.txt that passes certain count requirements as specified by the user for the purpose of m6anet inference or training
@@ -387,7 +389,7 @@ def parallel_preprocess_tx(eventalign_filepath: str, out_dir:str, n_processes:in
                 if readcount > readcount_max:
                     break
             if readcount>=readcount_min:
-                task_queue.put((tx_id,data_dict, n_neighbors, min_segment_count, out_paths, compress))
+                task_queue.put((tx_id,data_dict, n_neighbors, min_segment_count, out_paths, compress, modification_type, custom_motifs))
 
     # Put the stop task into task_queue.
     task_queue = helper.end_queue(task_queue, n_processes)
@@ -396,7 +398,8 @@ def parallel_preprocess_tx(eventalign_filepath: str, out_dir:str, n_processes:in
     task_queue.join()
 
 
-def preprocess_tx(tx_id: str, data_dict: Dict, n_neighbors: int, min_segment_count: int, out_paths: Dict, compress: bool, locks: Dict):
+def preprocess_tx(tx_id: str, data_dict: Dict, n_neighbors: int, min_segment_count: int, out_paths: Dict, compress: bool, locks: Dict,
+                  modification_type: str = 'm6A', custom_motifs: str = None):
     r'''
     Function to extract features from eventalign.txt on a single transcript id
 
@@ -408,6 +411,8 @@ def preprocess_tx(tx_id: str, data_dict: Dict, n_neighbors: int, min_segment_cou
                     out_paths (Dict): A dictionary containing filepath for all the output files produced by the index function
                     compress (bool): A boolean variable indicating whether to compress the output data.json features
                     locks (Dict): A lock object from multiprocessing library that ensures only one process write to the output file at any given time
+                    modification_type (str): Type of RNA modification to detect (default: 'm6A')
+                    custom_motifs (str): Path to custom motifs configuration file (optional)
 
             Returns
                     None
@@ -415,13 +420,26 @@ def preprocess_tx(tx_id: str, data_dict: Dict, n_neighbors: int, min_segment_cou
     if len(data_dict) == 0:
         return
 
+    # Load motifs based on modification type or custom config
+    if custom_motifs is not None:
+        # Load custom motifs from TOML file
+        with open(custom_motifs, 'r') as f:
+            custom_config = toml.load(f)
+        center_motifs = custom_config.get('center_motifs', MODIFICATION_TYPES['m6A']['center_motifs'])
+        # Generate kmers from custom motifs
+        from itertools import product
+        flanking_motifs = [['G', 'A', 'C', 'T'] for i in range(n_neighbors)]
+        mod_kmers = ["".join(x) for x in product(*center_motifs)]
+    else:
+        _, _, _, mod_kmers = get_all_kmers_for_mod(modification_type, n_neighbors)
+
     features_arrays = []
     reference_kmer_arrays = []
     transcriptomic_positions_arrays = []
     read_ids = []
 
     for _,events_per_read in data_dict.items():
-        events_per_read = filter_events(events_per_read, n_neighbors, M6A_KMERS)
+        events_per_read = filter_events(events_per_read, n_neighbors, mod_kmers)
         for event_per_read in events_per_read:
             features_arrays.append(event_per_read[0])
             reference_kmer_arrays.append([combine_sequence(kmer) for kmer in event_per_read[1]])
