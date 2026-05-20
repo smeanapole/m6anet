@@ -3,7 +3,7 @@ import os
 from argparse import ArgumentParser
 from argparse import ArgumentDefaultsHelpFormatter
 import pandas as pd
-from ..utils.constants import NUM_NEIGHBORING_FEATURES
+from ..utils.constants import NUM_NEIGHBORING_FEATURES, MODIFICATION_TYPES
 from ..utils.dataprep_utils import parallel_index, parallel_preprocess_tx
 
 
@@ -48,6 +48,12 @@ def argparser():
     parser.add_argument('--compress',
                         help='number of neighboring features to extract.',
                         default=False, action='store_true')
+    parser.add_argument('--modification_type',
+                        help='type of RNA modification to detect. Options: {}. Default is m6A.'.format(list(MODIFICATION_TYPES.keys())),
+                        default='m6A', type=str)
+    parser.add_argument('--custom_motifs',
+                        help='path to custom motifs configuration file (TOML format). Overrides --modification_type if provided.',
+                        default=None, type=str)
     return parser
 
 
@@ -58,6 +64,12 @@ def main(args):
 
     warnings.simplefilter(action='ignore', category=pd.errors.PerformanceWarning)
 
+    # Validate modification type
+    if args.custom_motifs is None:
+        if args.modification_type not in MODIFICATION_TYPES:
+            raise ValueError(f"Invalid modification type '{args.modification_type}'. "
+                           f"Available types: {list(MODIFICATION_TYPES.keys())}")
+    
     if not args.skip_index:
         parallel_index(args.eventalign, args.chunk_size,
                        args.out_dir, args.n_processes)
@@ -67,4 +79,5 @@ def main(args):
 
     parallel_preprocess_tx(args.eventalign, args.out_dir, args.n_processes,
                            args.readcount_min, args.readcount_max, args.n_neighbors,
-                           args.min_segment_count, args.compress)
+                           args.min_segment_count, args.compress,
+                           args.modification_type, args.custom_motifs)
